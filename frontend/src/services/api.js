@@ -491,6 +491,10 @@ export async function reEvaluateJobCandidates(jobId, cvId = null) {
   });
 }
 
+export async function fetchReportsOverview() {
+  return request('/reports/overview');
+}
+
 
 
 

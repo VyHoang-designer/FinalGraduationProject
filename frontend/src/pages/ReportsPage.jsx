@@ -3,9 +3,8 @@
 // MÔ TẢ: Trang báo cáo tuyển dụng - Dashboard tổng hợp phân tích dữ liệu
 // ==============================================================================
 
-import { useState, useEffect, useRef } from 'react';
-
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+import { useState, useEffect } from 'react';
+import { fetchReportsOverview } from '../services/api';
 
 // ============================================================================
 // MINI CHART COMPONENTS (pure SVG, không cần thư viện)
@@ -230,12 +229,10 @@ export default function ReportsPage({ globalSearchTerm }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API}/api/reports/overview`);
-      if (!res.ok) throw new Error('Không thể tải dữ liệu báo cáo');
-      const data = await res.json();
+      const data = await fetchReportsOverview();
       setReportData(data);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Không thể tải dữ liệu báo cáo');
     } finally {
       setLoading(false);
     }
