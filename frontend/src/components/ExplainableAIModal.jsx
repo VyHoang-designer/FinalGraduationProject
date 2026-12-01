@@ -144,7 +144,9 @@ export default function ExplainableAIModal({ result, onClose }) {
                 <span>Giá trị</span>
                 <span>Mô tả</span>
               </div>
-              {Object.entries(features).map(([key, value]) => {
+              {Object.entries(features)
+                .filter(([, value]) => typeof value === 'number')
+                .map(([key, value]) => {
                 const meta = FEATURE_DESCRIPTIONS[key] || { name: key, description: '', icon: '📊' };
                 const formatted = formatValue(key, value);
                 return (

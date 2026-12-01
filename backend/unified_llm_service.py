@@ -154,21 +154,35 @@ def evaluate_cv_against_jd_unified(cv_data: Dict[str, Any], jd_data: Dict[str, A
     try:
         client = genai.Client(api_key=api_key)
         model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        candidate_models = [model_name, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+        seen_m = set()
+        unique_models = [m for m in candidate_models if m and not (m in seen_m or seen_m.add(m))]
 
-        # Gọi Gemini API với Structured Output JSON Schema
-        response = client.models.generate_content(
-            model=model_name,
-            contents=json.dumps(request_payload, ensure_ascii=False),
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT_UNIFIED,
-                response_mime_type="application/json",
-                response_schema=UnifiedAssessmentResponse,
-                temperature=0.0
-            ),
-        )
+        response = None
+        last_ex = None
+        for m in unique_models:
+            try:
+                # Gọi Gemini API với Structured Output JSON Schema
+                response = client.models.generate_content(
+                    model=m,
+                    contents=json.dumps(request_payload, ensure_ascii=False),
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT_UNIFIED,
+                        response_mime_type="application/json",
+                        response_schema=UnifiedAssessmentResponse,
+                        temperature=0.0
+                    ),
+                )
+                if response and response.text:
+                    break
+            except Exception as ex:
+                last_ex = ex
+                if "429" in str(ex):
+                    raise ex
+                continue
 
         if not response or not response.text:
-            raise RuntimeError("Gemini không trả về nội dung đánh giá")
+            raise RuntimeError(f"Gemini không trả về nội dung đánh giá ({last_ex})")
 
         parsed_resp = UnifiedAssessmentResponse.model_validate_json(response.text)
         result_dict = parsed_resp.model_dump()
@@ -195,7 +209,12 @@ def _build_heuristic_fallback(cv_data: Dict[str, Any], jd_data: Dict[str, Any]) 
     Fallback Heuristic thông minh: Trả về kết quả đánh giá theo đúng cấu trúc 4 trụ cột
     với đầy đủ trọng số và bằng chứng thực tế từ CV mà không cần gọi API ngoài.
     """
-    cv_full_lower = (cv_data.get("cv_text") or "").lower()
+    skills_str = " ".join(str(s) for s in (cv_data.get("parsed_skills") or []))
+    projs_str = " ".join(
+        (p.get("name", "") + " " + " ".join(p.get("bullet_points") or [])) if isinstance(p, dict) else str(p)
+        for p in (cv_data.get("project_descriptions") or [])
+    )
+    cv_full_lower = f"{cv_data.get('cv_text') or ''} {skills_str} {projs_str}".lower()
     raw_skills = jd_data.get("required_skills") or []
     
     # 1. Kỹ năng

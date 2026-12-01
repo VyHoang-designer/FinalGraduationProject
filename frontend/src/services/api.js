@@ -484,6 +484,13 @@ export async function sendAIAssistantMessage(message, history = [], userContext 
   });
 }
 
+export async function reEvaluateJobCandidates(jobId, cvId = null) {
+  const qs = cvId ? `?cv_id=${cvId}` : '';
+  return request(`/jobs/${jobId}/re-evaluate${qs}`, {
+    method: 'POST',
+  });
+}
+
 
 
 

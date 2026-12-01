@@ -7,7 +7,7 @@
 // ==============================================================================
 
 import { useState, useEffect } from 'react';
-import { fetchJobCandidates, updateCandidateStatus, getAvatarUrl } from '../services/api';
+import { fetchJobCandidates, updateCandidateStatus, getAvatarUrl, reEvaluateJobCandidates } from '../services/api';
 import ScheduleInterviewModal from './ScheduleInterviewModal';
 import UnifiedCriteriaAssessment from './UnifiedCriteriaAssessment';
 
@@ -40,10 +40,24 @@ export default function AppliedCandidatesModal({ job, initialStage = 'applied', 
   const [expandedCvId, setExpandedCvId] = useState(null);
   const [updatingCvId, setUpdatingCvId] = useState(null);
   const [schedulingCandidate, setSchedulingCandidate] = useState(null);
+  const [reEvaluating, setReEvaluating] = useState(false);
 
   useEffect(() => {
     loadCandidates();
   }, [job.id]);
+
+  async function handleReEvaluate(cvId = null) {
+    setReEvaluating(true);
+    try {
+      await reEvaluateJobCandidates(job.id, cvId);
+      await loadCandidates();
+      if (onStatusChanged) onStatusChanged();
+    } catch (err) {
+      alert('Lỗi khi đánh giá lại 4 trụ cột AI: ' + err.message);
+    } finally {
+      setReEvaluating(false);
+    }
+  }
 
   async function loadCandidates() {
     setLoading(true);
@@ -102,10 +116,23 @@ export default function AppliedCandidatesModal({ job, initialStage = 'applied', 
               Hồ sơ Ứng viên Đã Nộp — {job.title}
             </h2>
           </div>
-          <div style={{ fontSize: '0.88rem', color: '#64748b', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-            <span>🏢 {job.department || 'APEX IT'}</span>
-            <span>📍 {job.location || 'Hồ Chí Minh'}</span>
-            <span>🎯 Tổng số: <strong>{candidates.length}</strong> ứng viên đã nộp hồ sơ</span>
+          <div style={{ fontSize: '0.88rem', color: '#64748b', display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+              <span>🏢 {job.department || 'APEX IT'}</span>
+              <span>📍 {job.location || 'Hồ Chí Minh'}</span>
+              <span>🎯 Tổng số: <strong>{candidates.length}</strong> ứng viên đã nộp hồ sơ</span>
+            </div>
+            {candidates.length > 0 && (
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                onClick={() => handleReEvaluate()}
+                disabled={reEvaluating}
+                style={{ fontSize: '0.8rem', padding: '4px 12px', borderColor: '#8b5cf6', color: '#6d28d9', background: '#f5f3ff' }}
+              >
+                {reEvaluating ? '⏳ Đang phân tích 4 trụ cột AI...' : '🔄 Đánh giá lại 4 Trụ cột AI'}
+              </button>
+            )}
           </div>
 
           {/* PIPELINE TABS */}
@@ -541,11 +568,13 @@ export default function AppliedCandidatesModal({ job, initialStage = 'applied', 
                               📊 Điểm thành phần AI
                             </div>
                             <div className="match-cv-card__features" style={{ margin: 0 }}>
-                              {Object.entries(c.feature_details).map(([k, v]) => (
+                              {Object.entries(c.feature_details)
+                                .filter(([, v]) => typeof v === 'number')
+                                .map(([k, v]) => (
                                 <div key={k} className="feature-item" style={{ padding: '6px 10px' }}>
                                   <span className="feature-item__name">{k.replace(/_/g, ' ')}</span>
                                   <span className="feature-item__value">
-                                    {typeof v === 'number' ? v.toFixed(2) : v}
+                                    {v.toFixed(2)}
                                   </span>
                                 </div>
                               ))}

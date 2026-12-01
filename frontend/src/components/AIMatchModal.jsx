@@ -6,7 +6,7 @@
 // ==============================================================================
 
 import { useState } from 'react';
-import { getAvatarUrl } from '../services/api';
+import { getAvatarUrl, reEvaluateJobCandidates, runMatchNTo1 } from '../services/api';
 import UnifiedCriteriaAssessment from './UnifiedCriteriaAssessment';
 
 const SEVERITY_CONFIG = {
@@ -162,14 +162,16 @@ function CandidateRow({ result, isExpanded, onToggle, onViewDetail }) {
           <div className="match-cv-card__detail-section">
             <h4>Chi tiết đánh giá AI</h4>
             <div className="match-cv-card__features">
-              {Object.entries(feature_details || {}).map(([key, val]) => (
+              {Object.entries(feature_details || {})
+                .filter(([, val]) => typeof val === 'number')
+                .map(([key, val]) => (
                 <div key={key} className="feature-item">
                   <span className="feature-item__name">{key.replace(/_/g, ' ')}</span>
                   <span className={`feature-item__value ${
-                    typeof val === 'number' && val >= 0.7 ? 'value--positive' :
-                    typeof val === 'number' && val <= 0.3 ? 'value--negative' : 'value--neutral'
+                    val >= 0.7 ? 'value--positive' :
+                    val <= 0.3 ? 'value--negative' : 'value--neutral'
                   }`}>
-                    {typeof val === 'number' ? val.toFixed(2) : val}
+                    {val.toFixed(2)}
                   </span>
                 </div>
               ))}
@@ -231,8 +233,23 @@ function CandidateRow({ result, isExpanded, onToggle, onViewDetail }) {
   );
 }
 
-export default function AIMatchModal({ jobTitle, results, processingTime, totalCandidates, onClose }) {
+export default function AIMatchModal({ jdId, jobTitle, results, processingTime, totalCandidates, onClose, onReEvaluated }) {
   const [expandedId, setExpandedId] = useState(null);
+  const [reEvaluating, setReEvaluating] = useState(false);
+
+  async function handleReEvaluateAll() {
+    if (!jdId) return;
+    setReEvaluating(true);
+    try {
+      await reEvaluateJobCandidates(jdId);
+      const fresh = await runMatchNTo1(jdId);
+      if (onReEvaluated) onReEvaluated(fresh);
+    } catch (err) {
+      alert('Lỗi khi đánh giá lại 4 trụ cột AI: ' + err.message);
+    } finally {
+      setReEvaluating(false);
+    }
+  }
 
   // Auto-expand the best match
   const toggleExpand = (cvId) => {
@@ -251,7 +268,20 @@ export default function AIMatchModal({ jobTitle, results, processingTime, totalC
             <div className="modal__title">🧬 Kết quả AI Match</div>
             <div className="modal__subtitle">{jobTitle}</div>
           </div>
-          <button className="modal__close" onClick={onClose}>✕</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {jdId && results.length > 0 && (
+              <button
+                type="button"
+                className="btn btn--outline btn--sm"
+                onClick={handleReEvaluateAll}
+                disabled={reEvaluating}
+                style={{ fontSize: '0.8rem', padding: '5px 12px', borderColor: '#8b5cf6', color: '#6d28d9', background: '#f5f3ff' }}
+              >
+                {reEvaluating ? '⏳ Đang đánh giá lại...' : '🔄 Đánh giá lại 4 Trụ cột AI'}
+              </button>
+            )}
+            <button className="modal__close" onClick={onClose}>✕</button>
+          </div>
         </div>
 
         {/* Stats Bar */}

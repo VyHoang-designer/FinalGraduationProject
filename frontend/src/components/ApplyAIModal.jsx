@@ -441,12 +441,12 @@ export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
         match_score: optimizedResult?.predicted_match_score || 82.0,
         match_level: optimizedResult?.predicted_match_level || 'Rất phù hợp',
         feature_details: {
-          ...(result?.feature_details || {}),
+          ...(optimizedResult?.verified_feature_details || result?.feature_details || {}),
           audit_trail: optimizedResult?.audit_trail
         },
         audit_trail: optimizedResult?.audit_trail,
         custom_criteria_results: result?.custom_criteria_results,
-        skill_details: result?.skill_details,
+        skill_details: optimizedResult?.verified_skill_details || result?.skill_details,
       });
 
       setIsSubmitting(false);

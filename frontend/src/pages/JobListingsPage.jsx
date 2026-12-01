@@ -173,10 +173,12 @@ export default function JobListingsPage({ onNavigate, globalSearchTerm }) {
       {/* ★ AI Match Modal ★ */}
       {matchResult && (
         <AIMatchModal
+          jdId={matchResult.jd_id}
           jobTitle={matchResult.job_title}
           results={matchResult.results}
           processingTime={matchResult.processing_time_ms}
           totalCandidates={matchResult.total_candidates}
+          onReEvaluated={(fresh) => setMatchResult(fresh)}
           onClose={() => setMatchResult(null)}
         />
       )}

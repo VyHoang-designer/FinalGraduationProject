@@ -1428,12 +1428,18 @@ def optimize_cv_for_jd(
     cv_data_opt = {
         "cv_text": opt_cv_text,
         "project_descriptions": opt_project_descs,
-        "parsed_skills": opt_skills
+        "parsed_skills": opt_skills,
+        "experience_years": cand.experience_years or 0.0,
+        "education": cand.education or "",
     }
     new_eval = ai.match_cv_to_jd(cv_data_opt, jd_data)
     pred_score = float(new_eval.get("match_score", 0.0))
     pred_level = str(new_eval.get("match_level", "Tương đối phù hợp"))
     verified_pillar_scores = new_eval.get("pillar_scores") or {}
+    verified_feature_details = new_eval.get("feature_details") or {}
+    verified_skill_details = new_eval.get("skill_details") or []
+    verified_all_criteria = new_eval.get("all_criteria_details") or {}
+    verified_cand_summary = new_eval.get("candidate_summary") or ""
 
     # 4b. Quy tắc Chống cộng điểm ảo (Strict Anti-Score-Gaming Enforcement)
     if declared_evidences_list:
@@ -1442,6 +1448,10 @@ def optimize_cv_for_jd(
             pred_score = orig_score
             pred_level = orig_level
             verified_pillar_scores = orig_pillar_scores
+            verified_feature_details = orig_eval.get("feature_details") or {}
+            verified_skill_details = orig_eval.get("skill_details") or []
+            verified_all_criteria = orig_eval.get("all_criteria_details") or {}
+            verified_cand_summary = orig_eval.get("candidate_summary") or ""
             changes_summary.insert(
                 0,
                 "⚠️ Cảnh báo thẩm định: Toàn bộ minh chứng bổ sung đã bị từ chối do nội dung không hợp lệ hoặc không liên quan đến tiêu chí đã chọn. Điểm số đánh giá giữ nguyên theo hồ sơ gốc."
@@ -1507,7 +1517,11 @@ def optimize_cv_for_jd(
         "changes_summary": changes_summary,
         "optimized_cv_text": opt_cv_text,
         "audit_trail": audit_trail,
-        "interview_probe_kit": audit_results.get("interview_probe_kit", [])
+        "interview_probe_kit": audit_results.get("interview_probe_kit", []),
+        "verified_feature_details": verified_feature_details,
+        "verified_skill_details": verified_skill_details,
+        "verified_all_criteria_details": verified_all_criteria,
+        "verified_candidate_summary": verified_cand_summary,
     }
 
 
@@ -1789,12 +1803,163 @@ def get_user_applications(user_id: int, db: Session = Depends(get_db)):
     return results
 
 
+def _has_complete_4pillars(feature_details: Optional[dict]) -> bool:
+    """Kiểm tra xem MatchResult đã có dữ liệu đánh giá toàn diện 4 trụ cột hay chưa."""
+    if not isinstance(feature_details, dict):
+        return False
+    all_crit = feature_details.get("all_criteria_details")
+    if not isinstance(all_crit, dict):
+        return False
+    return bool(all_crit.get("experience") or all_crit.get("projects") or all_crit.get("education"))
+
+
+def _upgrade_matches_to_unified_4pillars(
+    matches_list: list,
+    cv_lookup: dict,
+    jd: JobDescription,
+    ai,
+    db: Session,
+    force: bool = False
+) -> int:
+    """
+    Tự động nâng cấp các hồ sơ cũ (chỉ có skill_details) lên đánh giá 4 trụ cột toàn diện
+    (Kỹ năng, Kinh nghiệm, Dự án, Học vấn) và lưu vĩnh viễn vào PostgreSQL.
+    """
+    if not jd or not matches_list:
+        return 0
+
+    to_upgrade = []
+    for m in matches_list:
+        cv_obj = cv_lookup.get(m.cv_id)
+        if not cv_obj:
+            continue
+        if force or not _has_complete_4pillars(m.feature_details):
+            to_upgrade.append((m, cv_obj))
+
+    if not to_upgrade:
+        return 0
+
+    jd_data = {
+        "title": jd.title or "",
+        "jd_text": jd.jd_text or "",
+        "required_experience": jd.required_experience or 0.0,
+        "required_skills": jd.required_skills or [],
+        "project_keywords": jd.project_keywords or [],
+        "custom_criteria": jd.custom_criteria or [],
+    }
+
+    # Làm ấm SBERT / NER trước khi chạy đa luồng (tránh xung đột nạp model lần đầu)
+    try:
+        from feature_registry import _ModelCache
+        _ModelCache.get_sbert_model()
+        _ModelCache.get_ner_model()
+    except Exception:
+        pass
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _eval_one(pair):
+        m_obj, c_obj = pair
+        cv_data = {
+            "cv_text": c_obj.cv_text or "",
+            "project_descriptions": c_obj.project_descriptions or [],
+            "parsed_skills": c_obj.parsed_skills or [],
+            "experience_years": c_obj.experience_years or 0.0,
+            "education": c_obj.education or "",
+        }
+        return m_obj.id, ai.match_cv_to_jd(cv_data, jd_data)
+
+    eval_map = {}
+    if len(to_upgrade) == 1:
+        mid, res = _eval_one(to_upgrade[0])
+        eval_map[mid] = res
+    else:
+        with ThreadPoolExecutor(max_workers=min(len(to_upgrade), 3)) as pool:
+            for mid, res in pool.map(_eval_one, to_upgrade):
+                eval_map[mid] = res
+
+    updated_count = 0
+    for m_obj, _ in to_upgrade:
+        res = eval_map.get(m_obj.id)
+        if not res:
+            continue
+        old_fd = dict(m_obj.feature_details or {})
+        new_fd = dict(res.get("feature_details") or {})
+        # Bảo toàn audit_trail (nếu ứng viên đã đi qua Cổng Thẩm định Minh chứng)
+        if "audit_trail" in old_fd and old_fd["audit_trail"]:
+            new_fd["audit_trail"] = old_fd["audit_trail"]
+        else:
+            # Nếu chưa qua Cổng Thẩm định Minh chứng riêng, cập nhật luôn điểm 4 trụ cột mới chuẩn xác
+            m_obj.match_score = res.get("match_score", m_obj.match_score)
+            m_obj.match_level = res.get("match_level", m_obj.match_level)
+
+        m_obj.feature_details = new_fd
+        m_obj.skill_details = res.get("skill_details") or m_obj.skill_details or []
+        if res.get("custom_criteria_results") and (force or not m_obj.custom_criteria_results):
+            m_obj.custom_criteria_results = res.get("custom_criteria_results")
+        updated_count += 1
+
+    if updated_count > 0:
+        try:
+            db.commit()
+            for m_obj, _ in to_upgrade:
+                db.refresh(m_obj)
+        except Exception as ex:
+            db.rollback()
+            print(f"[API] Lỗi khi lưu nâng cấp 4 trụ cột: {ex}")
+
+    return updated_count
+
+
+@app.post("/api/jobs/{job_id}/re-evaluate")
+def re_evaluate_job_candidates(
+    job_id: int,
+    cv_id: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    """
+    Cho phép Nhà tuyển dụng đánh giá lại toàn diện 4 trụ cột (Kỹ năng, Kinh nghiệm, Dự án, Học vấn)
+    cho 1 ứng viên (nếu truyền cv_id) hoặc tất cả ứng viên đã nộp của JD.
+    """
+    jd = db.query(JobDescription).filter(JobDescription.id == job_id).first()
+    if not jd:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tin tuyển dụng.")
+
+    query = db.query(MatchResult).filter(
+        MatchResult.jd_id == job_id,
+        MatchResult.applied_at.isnot(None)
+    )
+    if cv_id is not None:
+        query = query.filter(MatchResult.cv_id == cv_id)
+
+    matches = query.all()
+    if not matches:
+        return {"success": True, "updated_count": 0, "message": "Không có ứng viên nào cần đánh giá."}
+
+    cv_ids = [m.cv_id for m in matches]
+    cvs = db.query(CandidateCV).filter(CandidateCV.id.in_(cv_ids)).all()
+    cv_lookup = {c.id: c for c in cvs}
+
+    ai = getattr(app.state, "ai_engine", None)
+    if not ai:
+        from ai_engine import ai_engine
+        ai = ai_engine
+
+    updated = _upgrade_matches_to_unified_4pillars(matches, cv_lookup, jd, ai, db, force=True)
+    return {
+        "success": True,
+        "updated_count": updated,
+        "message": f"Đã đánh giá lại toàn diện 4 trụ cột cho {updated} ứng viên."
+    }
+
+
 @app.get("/api/jobs/{job_id}/candidates")
 def get_job_candidates(job_id: int, status: Optional[str] = None, db: Session = Depends(get_db)):
     """
     Lấy danh sách các ứng viên đã nộp hồ sơ / ứng tuyển vào một JD cụ thể.
-    Có thể lọc theo status (applied, screening, interview, offer, hired).
+    Tự động nâng cấp lên đánh giá 4 trụ cột (Kỹ năng, Kinh nghiệm, Dự án, Học vấn) nếu là dữ liệu cũ.
     """
+    jd = db.query(JobDescription).filter(JobDescription.id == job_id).first()
     query = (
         db.query(MatchResult, CandidateCV)
         .join(CandidateCV, MatchResult.cv_id == CandidateCV.id)
@@ -1807,8 +1972,19 @@ def get_job_candidates(job_id: int, status: Optional[str] = None, db: Session = 
         query = query.filter(MatchResult.status == status)
 
     records = query.order_by(MatchResult.applied_at.desc()).all()
+
+    if records and jd:
+        ai = getattr(app.state, "ai_engine", None)
+        if not ai:
+            from ai_engine import ai_engine
+            ai = ai_engine
+        matches_only = [m for m, _ in records]
+        cv_lookup = {c.id: c for _, c in records}
+        _upgrade_matches_to_unified_4pillars(matches_only, cv_lookup, jd, ai, db, force=False)
+
     results = []
     for match, cv in records:
+        fd = match.feature_details or {}
         results.append({
             "match_id": match.id,
             "cv_id": cv.id,
@@ -1824,9 +2000,12 @@ def get_job_candidates(job_id: int, status: Optional[str] = None, db: Session = 
             "status": match.status or "applied",
             "applied_at": match.applied_at.isoformat() if match.applied_at else None,
             "interview_info": match.interview_info,
-            "feature_details": match.feature_details or {},
+            "feature_details": fd,
             "custom_criteria_results": match.custom_criteria_results or [],
             "skill_details": match.skill_details or [],
+            "pillar_scores": fd.get("pillar_scores"),
+            "all_criteria_details": fd.get("all_criteria_details"),
+            "candidate_summary": fd.get("candidate_summary"),
         })
     return results
 
@@ -2516,14 +2695,22 @@ def match_n_to_one(request: MatchNTo1Request, db: Session = Depends(get_db)):
     candidates = db.query(CandidateCV).filter(CandidateCV.id.in_(cv_ids)).all()
     cv_lookup = {c.id: c for c in candidates}
 
+    ai = getattr(app.state, "ai_engine", None)
+    if not ai:
+        from ai_engine import ai_engine
+        ai = ai_engine
+
+    # Tự động nâng cấp các hồ sơ cũ (thiếu Kinh nghiệm, Dự án, Học vấn) sang chuẩn 4 trụ cột
+    upgraded_cnt = _upgrade_matches_to_unified_4pillars(applied_matches, cv_lookup, jd, ai, db, force=False)
+    if upgraded_cnt > 0:
+        applied_matches.sort(key=lambda m: float(m.match_score or 0.0), reverse=True)
+
     jd_data = {
         "jd_text": jd.jd_text,
         "required_experience": jd.required_experience or 0.0,
         "required_skills": jd.required_skills or [],
         "project_keywords": jd.project_keywords or [],
     }
-
-    ai = app.state.ai_engine
     response_results = []
     for rank_idx, match in enumerate(applied_matches):
         cv_obj = cv_lookup.get(match.cv_id)

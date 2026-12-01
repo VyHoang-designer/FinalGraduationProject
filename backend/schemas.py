@@ -570,6 +570,10 @@ class CVOptimizeForJDResponse(BaseModel):
     optimized_cv_text: str
     audit_trail: Optional[dict] = None
     interview_probe_kit: Optional[list[str]] = None
+    verified_feature_details: Optional[dict] = None
+    verified_skill_details: Optional[list[dict[str, Any]]] = None
+    verified_all_criteria_details: Optional[dict] = None
+    verified_candidate_summary: Optional[str] = None
 
 
 class CVSaveOptimizedRequest(BaseModel):
