@@ -545,15 +545,16 @@ export default function ApplyAIModal({ job: initialJob, allowJobSelection = fals
         
         {/* STEP 1: CHỌN CV HOẶC UPLOAD */}
         {step === 'select-cv' && (
-          <div className="ai-apply-step">
+          <div className="ai-apply-step" style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
             <h2 className="ai-apply-title">
               {allowJobSelection ? '🎯 Đánh giá CV bằng AI' : '✨ Ứng tuyển bằng AI'}
             </h2>
             {allowJobSelection ? (
-              <div className="form-group" style={{ marginBottom: '16px' }}>
+              <div className="form-group" style={{ marginBottom: '16px', width: '100%', minWidth: 0 }}>
                 <label>Chọn Vị trí công việc mục tiêu muốn đánh giá ({availableJobs.length} vị trí): 🎯</label>
                 <select
                   className="input-control ai-select-cv"
+                  style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box', textOverflow: 'ellipsis' }}
                   value={job ? job.id : ''}
                   onChange={(e) => {
                     const picked = availableJobs.find(j => String(j.id) === String(e.target.value));
@@ -575,10 +576,11 @@ export default function ApplyAIModal({ job: initialJob, allowJobSelection = fals
               </p>
             )}
             
-            <div className="form-group" style={{ marginBottom: '16px' }}>
+            <div className="form-group" style={{ marginBottom: '16px', width: '100%', minWidth: 0 }}>
               <label>Chọn Hồ sơ / CV từ thư viện của bạn (Có {candidates.length} hồ sơ đã lưu): 🕒</label>
               <select 
                 className="input-control ai-select-cv" 
+                style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box', textOverflow: 'ellipsis' }}
                 value={fileToUpload ? '' : selectedCandidateId} 
                 onChange={(e) => {
                   setSelectedCandidateId(e.target.value);

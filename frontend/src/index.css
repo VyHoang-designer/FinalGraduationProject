@@ -4022,10 +4022,14 @@ body {
    AI APPLY MODAL
    ========================================================================== */
 .ai-apply-modal {
-  max-width: 520px;
-  width: 90%;
+  max-width: 540px;
+  width: 92%;
+  max-height: 90vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
   border-radius: 16px;
-  padding: 32px;
+  padding: 28px 30px;
   background: #fff;
   position: relative;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
@@ -4120,11 +4124,18 @@ body {
 }
 
 .ai-select-cv {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   border-radius: 8px;
   border: 1px solid #cbd5e1;
   padding: 10px 12px;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   color: #334155;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .ai-divider {
