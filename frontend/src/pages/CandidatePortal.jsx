@@ -135,6 +135,7 @@ export default function CandidatePortal({ currentUser, onLogout, onNavigate, aut
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedJobForApply, setSelectedJobForApply] = useState(null);
+  const [isEvaluateModalOpen, setIsEvaluateModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [interviews, setInterviews] = useState([]);
   const [selectedInterviewForModal, setSelectedInterviewForModal] = useState(null);
@@ -528,7 +529,7 @@ export default function CandidatePortal({ currentUser, onLogout, onNavigate, aut
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (filteredJobs.length > 0) setSelectedJobForApply(filteredJobs[0]);
+                if (jobs.length > 0 || filteredJobs.length > 0) setIsEvaluateModalOpen(true);
               }}
               style={{ cursor: 'pointer', zIndex: 25 }}
             >
@@ -605,8 +606,20 @@ export default function CandidatePortal({ currentUser, onLogout, onNavigate, aut
       {selectedJobForApply && (
         <ApplyAIModal 
           job={selectedJobForApply} 
+          allowJobSelection={false}
           currentUser={currentUser}
           onClose={() => setSelectedJobForApply(null)} 
+          onApplied={handleJobApplied}
+        />
+      )}
+
+      {isEvaluateModalOpen && (
+        <ApplyAIModal
+          job={null}
+          allowJobSelection={true}
+          availableJobs={jobs.length > 0 ? jobs : filteredJobs}
+          currentUser={currentUser}
+          onClose={() => setIsEvaluateModalOpen(false)}
           onApplied={handleJobApplied}
         />
       )}

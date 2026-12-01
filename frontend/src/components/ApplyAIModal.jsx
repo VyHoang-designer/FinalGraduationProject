@@ -2,7 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { fetchMyCVs, runMatch1To1, uploadCV, applyJob, optimizeCVForJD, saveOptimizedCV, auditAndGenerateChallenge, uploadEvidenceFile, getAvatarUrl } from '../services/api';
 import UnifiedCriteriaAssessment from './UnifiedCriteriaAssessment';
 
-export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
+export default function ApplyAIModal({ job: initialJob, allowJobSelection = false, availableJobs = [], currentUser, onClose, onApplied }) {
+  const [selectedJobState, setSelectedJobState] = useState(initialJob || null);
+  const job = allowJobSelection ? selectedJobState : initialJob;
   const [candidates, setCandidates] = useState([]);
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [fileToUpload, setFileToUpload] = useState(null);
@@ -81,6 +83,10 @@ export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
         cvIdToMatch = uploadedCandidate.id;
         setCandidates(prev => [uploadedCandidate, ...prev]);
         window.dispatchEvent(new CustomEvent('cv_database_updated'));
+      }
+
+      if (!job || !job.id) {
+        throw new Error('Vui lòng chọn một vị trí công việc muốn đánh giá.');
       }
 
       if (!cvIdToMatch) {
@@ -540,10 +546,34 @@ export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
         {/* STEP 1: CHỌN CV HOẶC UPLOAD */}
         {step === 'select-cv' && (
           <div className="ai-apply-step">
-            <h2 className="ai-apply-title">✨ Ứng tuyển bằng AI</h2>
-            <p className="ai-apply-subtitle">
-              Vị trí: <strong>{job.title} - {job.department || 'APEX IT'}</strong>
-            </p>
+            <h2 className="ai-apply-title">
+              {allowJobSelection ? '🎯 Đánh giá CV bằng AI' : '✨ Ứng tuyển bằng AI'}
+            </h2>
+            {allowJobSelection ? (
+              <div className="form-group" style={{ marginBottom: '16px' }}>
+                <label>Chọn Vị trí công việc mục tiêu muốn đánh giá ({availableJobs.length} vị trí): 🎯</label>
+                <select
+                  className="input-control ai-select-cv"
+                  value={job ? job.id : ''}
+                  onChange={(e) => {
+                    const picked = availableJobs.find(j => String(j.id) === String(e.target.value));
+                    setSelectedJobState(picked || null);
+                    setError(null);
+                  }}
+                >
+                  <option value="" disabled>-- Hãy chọn một vị trí công việc từ danh sách --</option>
+                  {availableJobs.map(j => (
+                    <option key={j.id} value={j.id}>
+                      💼 {j.title} — {j.department || 'APEX IT'} ({j.location || 'Toàn quốc'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p className="ai-apply-subtitle">
+                Vị trí: <strong>{job?.title} - {job?.department || 'APEX IT'}</strong>
+              </p>
+            )}
             
             <div className="form-group" style={{ marginBottom: '16px' }}>
               <label>Chọn Hồ sơ / CV từ thư viện của bạn (Có {candidates.length} hồ sơ đã lưu): 🕒</label>
@@ -606,7 +636,7 @@ export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
               <button 
                 className="btn btn--primary ai-btn-primary" 
                 onClick={handleRunAI} 
-                disabled={!selectedCandidateId && !fileToUpload}
+                disabled={!job || (!selectedCandidateId && !fileToUpload)}
                 style={{ flex: 2, padding: '12px' }}
               >
                 Phân tích độ phù hợp ngay 🪄
@@ -697,6 +727,18 @@ export default function ApplyAIModal({ job, currentUser, onClose, onApplied }) {
             {error && <div className="alert alert--error" style={{ marginTop: '16px' }}>{error}</div>}
 
             <div className="modal-actions" style={{ marginTop: '32px', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              {allowJobSelection && (
+                <button
+                  className="btn btn--outline"
+                  onClick={() => {
+                    setStep('select-cv');
+                    setResult(null);
+                  }}
+                  style={{ padding: '10px 16px' }}
+                >
+                  ← Đánh giá vị trí khác
+                </button>
+              )}
               <button className="btn btn--outline" onClick={onClose} style={{ padding: '10px 16px' }}>Hủy bỏ</button>
               
               {/* NÚT AI TỐI ƯU LẠI CV */}
